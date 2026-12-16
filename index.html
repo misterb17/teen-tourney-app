@@ -1,0 +1,2489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VolleyFund — Fundraiser Volleyball Tournament Manager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase Compat SDKs (Works directly on GitHub Pages & Custom Domains with zero build step) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.2); }
+    }
+    .live-dot { animation: pulseDot 1.8s infinite ease-in-out; }
+    body.embed-mode header,
+    body.embed-mode nav,
+    body.embed-mode footer,
+    body.embed-mode .no-embed { display: none !important; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16 gap-2">
+        <!-- Brand & Season Selector -->
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-slate-950 font-black text-lg shadow shrink-0">
+            VF
+          </div>
+          <div class="truncate">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold tracking-tight text-base sm:text-lg truncate">VolleyFund</span>
+              <span id="liveBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
+                LIVE
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 hidden sm:block">Fundraiser Volleyball Tournament &amp; Live Feed</p>
+          </div>
+        </div>
+
+        <!-- Year Selector & Operator Status -->
+        <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <button onclick="openModal('cloudSetupModal')" id="cloudStatusBtn" title="Configure Firebase Real-Time Multi-Phone Sync"
+            class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="cloudStatusText">Local Mode</span>
+          </button>
+
+          <div class="flex items-center bg-slate-800 rounded-lg p-1 border border-slate-700">
+            <select id="seasonSelect" onchange="switchSeason(this.value)" aria-label="Select Tournament Year"
+              class="bg-transparent text-xs sm:text-sm font-semibold text-white px-1.5 py-1 focus:outline-none cursor-pointer">
+            </select>
+            <button id="newSeasonBtn" onclick="openModal('newSeasonModal')" title="Start New Annual Tournament"
+              class="hidden ml-1 px-2 py-1 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded transition">
+              + Year
+            </button>
+          </div>
+
+          <div id="authArea"></div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav id="mainNav" class="flex gap-1 overflow-x-auto no-scrollbar pb-2 pt-1 text-sm font-medium"></nav>
+    </div>
+  </header>
+
+  <!-- OPERATOR ACTIVE BANNER -->
+  <div id="operatorBanner" class="hidden bg-amber-500/15 border-b border-amber-500/30 text-amber-950">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+      <div class="flex items-center gap-2">
+        <span id="roleBadge" class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold text-xs uppercase tracking-wide">Operator Mode</span>
+        <span>Signed in as <strong id="operatorNameLabel"></strong> — changes auto-sync to the live feed.</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openRulesEditor()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-xs font-semibold transition">
+          Edit Rules
+        </button>
+        <button onclick="pushLiveUpdate()" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          Push Live Update
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transform transition-all duration-200">
+    <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-sm font-medium max-w-sm">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+      <span id="toastMsg">Saved!</span>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <main id="appContent" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6"></main>
+
+  <!-- FOOTER -->
+  <footer class="bg-white border-t border-slate-200 py-5 mt-12 text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div>VolleyFund Tournament Manager &bull; Annual Fundraiser Volleyball Platform</div>
+      <div class="flex items-center gap-4">
+        <button onclick="openModal('rulesModal')" class="text-slate-600 hover:text-slate-900 font-medium">Tournament Rules</button>
+        <button onclick="openModal('cloudSetupModal')" class="text-amber-700 hover:text-amber-800 font-semibold">GitHub &amp; Firebase Cloud Setup</button>
+        <span id="lastPushLabel">Last pushed: Just now</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. Operator Sign In Modal -->
+  <div id="loginModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900">Operator &amp; Admin Sign In</h3>
+        <button onclick="closeModal('loginModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-4">Sign in from your phone or computer to enter match scores, manage courts, edit tournament rules, or manage operator accounts.</p>
+
+      <div id="demoQuickFillBox" class="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-2">Quick Demo Sign-In (Local Mode)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="quickFillLogin('admin@volleyfund.org', 'admin123')"
+            class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold text-left">
+            <div class="text-amber-400 text-[10px] uppercase">Super Admin</div>
+            <div class="truncate">admin@volleyfund.org</div>
+          </button>
+          <button type="button" onclick="quickFillLogin('court1@volleyfund.org', 'court123')"
+            class="px-2.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold text-left">
+            <div class="text-emerald-700 text-[10px] uppercase">Court Operator</div>
+            <div class="truncate">court1@volleyfund.org</div>
+          </button>
+        </div>
+      </div>
+
+      <form onsubmit="handleLogin(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Operator Email</label>
+          <input id="loginEmail" type="email" required value="admin@volleyfund.org"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input id="loginPassword" type="password" required value="admin123"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+        </div>
+        <div id="loginError" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2.5"></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('loginModal')" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" id="loginSubmitBtn" class="px-5 py-2 text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Tournament Rules View Modal -->
+  <div id="rulesModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="rulesModalTitle" class="text-lg font-bold text-slate-900">Official Tournament Rules &amp; Waiver</h3>
+        <button onclick="closeModal('rulesModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div id="rulesModalBody" class="text-sm text-slate-700 space-y-2.5 overflow-y-auto pr-1 whitespace-pre-line leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-200"></div>
+      <div class="flex items-center justify-between gap-2 mt-4 pt-2 border-t border-slate-100">
+        <span id="rulesUpdatedMeta" class="text-[11px] text-slate-400"></span>
+        <div class="flex gap-2">
+          <button id="editRulesFromModalBtn" onclick="closeModal('rulesModal'); openRulesEditor();" class="hidden px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl">Edit Rules</button>
+          <button onclick="closeModal('rulesModal')" class="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-xl">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Edit Tournament Rules Modal (Operators & Super Admin) -->
+  <div id="editRulesModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900">Edit Tournament Rules &amp; Waiver</h3>
+        <button onclick="closeModal('editRulesModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-3">Updates immediately appear on the public team registration form and live website rules modal.</p>
+      <form onsubmit="saveTournamentRules(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Rules Heading</label>
+          <input id="editRulesTitleInput" type="text" required
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Rules &amp; Waiver Text</label>
+          <textarea id="editRulesTextInput" rows="9" required
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm leading-relaxed focus:ring-2 focus:ring-amber-500 focus:outline-none"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('editRulesModal')" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow">Save Rules</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Edit Operator Modal (Super Admin Only) -->
+  <div id="editOperatorModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900">Edit Operator Account</h3>
+        <button onclick="closeModal('editOperatorModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <form onsubmit="saveEditedOperator(event)" class="space-y-3">
+        <input type="hidden" id="editOpId" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+          <input id="editOpName" type="text" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+          <input id="editOpEmail" type="email" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+            <select id="editOpRole" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
+              <option value="operator">Court Operator</option>
+              <option value="superadmin">Super Admin</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Local Passcode</label>
+            <input id="editOpPassword" type="text" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Assigned Court / Area</label>
+          <input id="editOpAssignment" type="text" placeholder="e.g., Main Gym Court 1" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('editOperatorModal')" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-xl">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. New Annual Tournament Season Modal -->
+  <div id="newSeasonModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900">Start New Annual Tournament</h3>
+        <button onclick="closeModal('newSeasonModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-4">Archive past results and launch a fresh season. Your locations, courts, and rules carry over automatically.</p>
+      <form onsubmit="createNewSeason(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Tournament Year / Name</label>
+          <input id="newSeasonName" type="text" required placeholder="e.g., 2027 Annual Spike for Hope"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Fundraiser Goal ($)</label>
+          <input id="newSeasonGoal" type="number" required value="5000" min="100"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-700 pt-1 cursor-pointer">
+          <input id="cloneLocationsCheck" type="checkbox" checked class="rounded text-amber-500 focus:ring-amber-500" />
+          Keep existing locations, courts &amp; tournament rules
+        </label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('newSeasonModal')" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow">Create Season</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Subscription Donation Receipt Modal -->
+  <div id="donationReceiptModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">&#10003;</span>
+          <h3 class="text-lg font-bold text-slate-900">Recurring Pledge Confirmed</h3>
+        </div>
+        <button onclick="closeModal('donationReceiptModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-4">Thank you for sustaining our annual volleyball fundraiser with a recurring subscription donation.</p>
+      <div id="donationReceiptBody" class="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2 text-xs text-slate-700"></div>
+      <p class="text-[11px] text-slate-400 mt-3">Your contribution has been added to the live fundraiser thermometer and active subscriber count.</p>
+      <div class="flex justify-end mt-4">
+        <button onclick="closeModal('donationReceiptModal')" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. GitHub Pages & Firebase Cloud Setup Modal -->
+  <div id="cloudSetupModal" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900">GitHub Pages &amp; Firebase Real-Time Sync Setup</h3>
+        <button onclick="closeModal('cloudSetupModal')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-slate-600 mb-4 leading-relaxed">
+        Upload this single <code>index.html</code> file to a GitHub repository with <strong>GitHub Pages</strong> enabled (or directly to your custom domain). To sync scores, rules, and registrations across multiple operator phones in real time, connect a free Firebase project below:
+      </p>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 space-y-2 mb-4">
+        <div class="font-bold text-slate-900">Quick Setup Checklist:</div>
+        <ol class="list-decimal list-inside space-y-1">
+          <li>Go to <strong>console.firebase.google.com</strong> and create a free project.</li>
+          <li>Enable <strong>Authentication &rarr; Email/Password</strong> and create user accounts for your operators.</li>
+          <li>Enable <strong>Firestore Database</strong> in production mode and allow public read / authenticated write on <code>tournaments/{doc}</code>.</li>
+          <li>Register a <strong>Web App (&lt;/&gt;)</strong> in Project Settings and paste the <code>firebaseConfig</code> JSON below.</li>
+        </ol>
+      </div>
+
+      <form onsubmit="saveFirebaseConfigFromUI(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Paste Firebase Config JSON</label>
+          <textarea id="firebaseConfigInput" rows="5" placeholder='{"apiKey":"AIza...","authDomain":"your-app.firebaseapp.com","projectId":"your-app","storageBucket":"your-app.appspot.com","messagingSenderId":"12345","appId":"1:12345:web:abcde"}'
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"></textarea>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="clearFirebaseConfig()" class="px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg">Disconnect / Use Local Mode</button>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal('cloudSetupModal')" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Close</button>
+            <button type="submit" class="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow">Connect Firebase Live Sync</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION LOGIC ==================== -->
+  <script>
+    // Optional: Paste your Firebase Web App config object here before uploading to GitHub Pages
+    // so every phone and spectator connects automatically without needing manual setup.
+    const DEFAULT_FIREBASE_CONFIG = null;
+
+    const STORAGE_KEY = 'volleyfund_v3_state';
+    const FB_CONFIG_KEY = 'volleyfund_fb_config';
+    const URL_PARAMS = new URLSearchParams(window.location.search);
+    const IS_EMBED = URL_PARAMS.get('embed') === 'true';
+
+    // Memory-safe storage wrapper so strict sandboxed iframes never throw or block clicks
+    const memoryStorage = {};
+    function safeGetItem(key) {
+      try {
+        const val = window.localStorage.getItem(key);
+        return val !== null ? val : (memoryStorage[key] || null);
+      } catch (e) {
+        return memoryStorage[key] || null;
+      }
+    }
+    function safeSetItem(key, value) {
+      memoryStorage[key] = value;
+      try {
+        window.localStorage.setItem(key, value);
+      } catch (e) {
+        // Fallback to in-memory storage when cookies/localStorage are blocked
+      }
+    }
+
+    const DEFAULT_RULES_TITLE = 'Official Fundraiser Tournament Rules & Player Waiver';
+    const DEFAULT_RULES_TEXT =
+      '1. Rally Scoring: All pool-play games are played to 21 points (win by 2, cap at 25). Elimination bracket matches are best 2-of-3 sets.\n' +
+      '2. Sportsmanship & Fair Play: Zero tolerance for unsportsmanlike conduct. All net touches and center-line violations are called.\n' +
+      '3. Roster & Substitutions: Every player must be listed on the official roster prior to the first serve. Rotational substitutions are permitted.\n' +
+      '4. Tie-Breakers & Bracket Seeding: Standings and elimination bracket seeds are ranked first by Win %, then by overall Point Differential (Points For minus Points Against).\n' +
+      '5. Liability & Fundraiser Waiver: By registering, the team captain confirms all listed players agree to abide by tournament rules and release event organizers and host venues from liability for injuries sustained during play.';
+
+    let fbApp = null;
+    let fbAuth = null;
+    let fbDb = null;
+    let unsubscribeSnapshot = null;
+
+    let currentTab = 'live';
+    let currentUser = null; // { uid, email, name, role: 'superadmin' | 'operator' }
+    let selectedRegSize = 'L';
+    let regPlayerDrafts = [
+      { name: '', age: '', shirt: 'L' },
+      { name: '', age: '', shirt: 'M' },
+      { name: '', age: '', shirt: 'XL' }
+    ];
+
+    // Subscription donation interactive state
+    let donationFrequency = 'monthly';
+    let donationAmount = 25;
+
+    function createInitialState() {
+      return {
+        activeSeasonId: 'season-2026',
+        lastPushed: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        operators: [
+          {
+            id: 'op-admin',
+            name: 'Tournament Director',
+            email: 'admin@volleyfund.org',
+            password: 'admin123',
+            role: 'superadmin',
+            assignment: 'All Locations & Admin',
+            active: true
+          },
+          {
+            id: 'op-court1',
+            name: 'Court 1 Scorekeeper',
+            email: 'court1@volleyfund.org',
+            password: 'court123',
+            role: 'operator',
+            assignment: 'Main Community Gym',
+            active: true
+          }
+        ],
+        seasons: [
+          {
+            id: 'season-2026',
+            name: '2026 Annual Spike for Hope',
+            fundraiserGoal: 5000,
+            fundsRaised: 3850,
+            rulesTitle: DEFAULT_RULES_TITLE,
+            rulesText: DEFAULT_RULES_TEXT,
+            rulesUpdatedAt: '2026-10-01 09:00 AM',
+            locations: [
+              {
+                id: 'loc-1',
+                name: 'Main Community Gym',
+                address: '450 Center Ave',
+                courts: [
+                  { id: 'c-101', name: 'Court 1 (North)' },
+                  { id: 'c-102', name: 'Court 2 (South)' }
+                ]
+              },
+              {
+                id: 'loc-2',
+                name: 'Westside Rec Center',
+                address: '1200 Oak Blvd',
+                courts: [
+                  { id: 'c-201', name: 'Court A' }
+                ]
+              }
+            ],
+            teams: [
+              {
+                id: 't-1',
+                name: 'Net Ninjas',
+                division: 'Competitive',
+                captain: 'Jordan Taylor',
+                captainPhone: '(555) 234-8891',
+                captainEmail: 'jordan@example.com',
+                captainAge: 28,
+                captainShirt: 'L',
+                agreedToRules: true,
+                registeredAt: '2026-10-05',
+                players: [
+                  { name: 'Jordan Taylor', age: 28, shirt: 'L', isCaptain: true },
+                  { name: 'Maya Lin', age: 26, shirt: 'M' },
+                  { name: 'Devon Brooks', age: 29, shirt: 'XL' },
+                  { name: 'Samira Patel', age: 25, shirt: 'S' }
+                ]
+              },
+              {
+                id: 't-2',
+                name: 'Block Party',
+                division: 'Competitive',
+                captain: 'Chris Morales',
+                captainPhone: '(555) 891-3402',
+                captainEmail: '',
+                captainAge: 31,
+                captainShirt: 'XL',
+                agreedToRules: true,
+                registeredAt: '2026-10-06',
+                players: [
+                  { name: 'Chris Morales', age: 31, shirt: 'XL', isCaptain: true },
+                  { name: 'Taylor Reed', age: 27, shirt: 'L' },
+                  { name: 'Casey Nguyen', age: 24, shirt: 'M' },
+                  { name: 'Alex Morgan', age: 30, shirt: 'L' }
+                ]
+              },
+              {
+                id: 't-3',
+                name: 'Ace Ventura',
+                division: 'Recreation',
+                captain: 'Hannah Abbott',
+                captainPhone: '(555) 602-7719',
+                captainEmail: 'hannah@example.com',
+                captainAge: 23,
+                captainShirt: 'M',
+                agreedToRules: true,
+                registeredAt: '2026-10-07',
+                players: [
+                  { name: 'Hannah Abbott', age: 23, shirt: 'M', isCaptain: true },
+                  { name: 'Liam O’Connor', age: 25, shirt: 'L' },
+                  { name: 'Chloe Kim', age: 22, shirt: 'S' },
+                  { name: 'Noah Davis', age: 24, shirt: 'XXL' }
+                ]
+              },
+              {
+                id: 't-4',
+                name: 'Set to Kill',
+                division: 'Competitive',
+                captain: 'Marcus Vance',
+                captainPhone: '(555) 440-1928',
+                captainEmail: 'mvance@example.com',
+                captainAge: 34,
+                captainShirt: 'L',
+                agreedToRules: true,
+                registeredAt: '2026-10-08',
+                players: [
+                  { name: 'Marcus Vance', age: 34, shirt: 'L', isCaptain: true },
+                  { name: 'Elena Rostova', age: 29, shirt: 'M' },
+                  { name: 'Tyler Jenkins', age: 32, shirt: 'XL' },
+                  { name: 'Zoe Carter', age: 27, shirt: 'M' }
+                ]
+              }
+            ],
+            matches: [
+              { id: 'm-1', round: 'Pool Play', courtId: 'c-101', teamAId: 't-1', teamBId: 't-2', scoreA: 21, scoreB: 14, status: 'final' },
+              { id: 'm-2', round: 'Pool Play', courtId: 'c-102', teamAId: 't-3', teamBId: 't-4', scoreA: 18, scoreB: 21, status: 'final' },
+              { id: 'm-3', round: 'Pool Play', courtId: 'c-201', teamAId: 't-1', teamBId: 't-3', scoreA: 16, scoreB: 12, status: 'live' },
+              { id: 'm-4', round: 'Pool Play', courtId: 'c-101', teamAId: 't-2', teamBId: 't-4', scoreA: 0, scoreB: 0, status: 'scheduled' }
+            ],
+            bracket: [],
+            subscriptions: [
+              {
+                id: 'sub-1',
+                donorName: 'Sarah & Mark Jenkins',
+                frequency: 'monthly',
+                amount: 25,
+                teamShoutout: 'Net Ninjas',
+                status: 'active',
+                createdAt: '2026-10-04'
+              },
+              {
+                id: 'sub-2',
+                donorName: 'Oak Ridge Dental Group',
+                frequency: 'annual',
+                amount: 100,
+                teamShoutout: 'Block Party',
+                status: 'active',
+                createdAt: '2026-10-06'
+              },
+              {
+                id: 'sub-3',
+                donorName: 'Anonymous Supporter',
+                frequency: 'monthly',
+                amount: 15,
+                teamShoutout: '',
+                status: 'active',
+                createdAt: '2026-10-08'
+              }
+            ]
+          }
+        ]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = safeGetItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.seasons) && parsed.seasons.length > 0) {
+            if (!Array.isArray(parsed.operators)) parsed.operators = createInitialState().operators;
+            parsed.seasons.forEach(s => {
+              if (!s.rulesTitle) s.rulesTitle = DEFAULT_RULES_TITLE;
+              if (!s.rulesText) s.rulesText = DEFAULT_RULES_TEXT;
+              if (!s.rulesUpdatedAt) s.rulesUpdatedAt = '2026-10-01';
+              if (!Array.isArray(s.subscriptions)) s.subscriptions = [];
+            });
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return createInitialState();
+    }
+
+    let state = loadState();
+
+    function saveState() {
+      safeSetItem(STORAGE_KEY, JSON.stringify(state));
+      if (fbDb && currentUser) {
+        fbDb.collection('tournaments').doc('live_state').set({
+          payload: JSON.stringify(state),
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser.email
+        }).catch(err => console.warn('Firestore sync warning:', err.message));
+      }
+    }
+
+    function getActiveSeason() {
+      return state.seasons.find(s => s.id === state.activeSeasonId) || state.seasons[0];
+    }
+
+    function isSuperAdmin() {
+      return currentUser && currentUser.role === 'superadmin';
+    }
+
+    function isOperatorOrAdmin() {
+      return !!currentUser;
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3000);
+    }
+
+    function openModal(id) {
+      if (id === 'rulesModal') {
+        const s = getActiveSeason();
+        document.getElementById('rulesModalTitle').textContent = s.rulesTitle || DEFAULT_RULES_TITLE;
+        document.getElementById('rulesModalBody').textContent = s.rulesText || DEFAULT_RULES_TEXT;
+        document.getElementById('rulesUpdatedMeta').textContent = 'Updated: ' + (s.rulesUpdatedAt || 'Current Season');
+        const editBtn = document.getElementById('editRulesFromModalBtn');
+        if (editBtn) editBtn.classList.toggle('hidden', !isOperatorOrAdmin());
+      }
+      if (id === 'cloudSetupModal') {
+        const cfg = getStoredFirebaseConfig();
+        document.getElementById('firebaseConfigInput').value = cfg ? JSON.stringify(cfg, null, 2) : '';
+      }
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function esc(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function uid(prefix) {
+      return prefix + '-' + Math.random().toString(36).slice(2, 8);
+    }
+
+    // ==================== FIREBASE CLOUD SYNC ====================
+    function getStoredFirebaseConfig() {
+      if (DEFAULT_FIREBASE_CONFIG) return DEFAULT_FIREBASE_CONFIG;
+      try {
+        const raw = safeGetItem(FB_CONFIG_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function updateCloudBadge(connected, label) {
+      const dot = document.getElementById('cloudStatusDot');
+      const txt = document.getElementById('cloudStatusText');
+      if (dot) dot.className = 'w-2 h-2 rounded-full ' + (connected ? 'bg-emerald-400' : 'bg-amber-400');
+      if (txt) txt.textContent = label || (connected ? 'Cloud Live' : 'Local Mode');
+    }
+
+    function initFirebaseIfConfigured() {
+      const cfg = getStoredFirebaseConfig();
+      if (!cfg || !cfg.apiKey || typeof firebase === 'undefined') {
+        updateCloudBadge(false, 'Local Mode');
+        return;
+      }
+      try {
+        if (!firebase.apps.length) {
+          fbApp = firebase.initializeApp(cfg);
+        } else {
+          fbApp = firebase.app();
+        }
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+        updateCloudBadge(true, 'Cloud Live');
+
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        unsubscribeSnapshot = fbDb.collection('tournaments').doc('live_state').onSnapshot((snap) => {
+          if (snap.exists && snap.data().payload) {
+            try {
+              const remoteState = JSON.parse(snap.data().payload);
+              if (remoteState && Array.isArray(remoteState.seasons)) {
+                state = remoteState;
+                safeSetItem(STORAGE_KEY, JSON.stringify(state));
+                renderAll();
+              }
+            } catch (e) {}
+          }
+        });
+
+        fbAuth.onAuthStateChanged((user) => {
+          if (user) {
+            const matchedOp = state.operators.find(o => o.email.toLowerCase() === (user.email || '').toLowerCase());
+            currentUser = {
+              uid: user.uid,
+              email: user.email,
+              name: matchedOp ? matchedOp.name : user.email.split('@')[0],
+              role: matchedOp ? matchedOp.role : 'superadmin'
+            };
+          }
+          renderAll();
+        });
+      } catch (err) {
+        console.warn('Firebase init error:', err);
+        updateCloudBadge(false, 'Local Mode');
+      }
+    }
+
+    function saveFirebaseConfigFromUI(e) {
+      e.preventDefault();
+      const raw = document.getElementById('firebaseConfigInput').value.trim();
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed.apiKey || !parsed.projectId) throw new Error('Missing apiKey or projectId');
+        safeSetItem(FB_CONFIG_KEY, JSON.stringify(parsed));
+        closeModal('cloudSetupModal');
+        initFirebaseIfConfigured();
+        showToast('Firebase connected! Real-time sync is active.');
+      } catch (err) {
+        alert('Invalid Firebase JSON config: ' + err.message);
+      }
+    }
+
+    function clearFirebaseConfig() {
+      safeSetItem(FB_CONFIG_KEY, '');
+      fbDb = null;
+      fbAuth = null;
+      updateCloudBadge(false, 'Local Mode');
+      closeModal('cloudSetupModal');
+      showToast('Switched to Local Mode.');
+    }
+
+    // ==================== AUTH & OPERATOR ROLES ====================
+    function quickFillLogin(email, pass) {
+      document.getElementById('loginEmail').value = email;
+      document.getElementById('loginPassword').value = pass;
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('loginEmail').value.trim();
+      const pass = document.getElementById('loginPassword').value;
+      const errBox = document.getElementById('loginError');
+      errBox.classList.add('hidden');
+
+      if (fbAuth) {
+        try {
+          await fbAuth.signInWithEmailAndPassword(email, pass);
+          closeModal('loginModal');
+          showToast('Signed in via Firebase Cloud');
+          return;
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+          return;
+        }
+      }
+
+      const op = state.operators.find(o => o.email.toLowerCase() === email.toLowerCase());
+      if (!op || op.password !== pass) {
+        errBox.textContent = 'Invalid email or password. Use the quick demo buttons above or check your operator credentials.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (!op.active) {
+        errBox.textContent = 'This operator account is currently disabled by a Super Admin.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      currentUser = { uid: op.id, email: op.email, name: op.name, role: op.role };
+      closeModal('loginModal');
+      renderAll();
+      showToast('Signed in as ' + op.name + ' (' + (op.role === 'superadmin' ? 'Super Admin' : 'Operator') + ')');
+    }
+
+    async function handleLogout() {
+      if (fbAuth && fbAuth.currentUser) {
+        await fbAuth.signOut().catch(() => {});
+      }
+      currentUser = null;
+      if (currentTab === 'operators') currentTab = 'live';
+      renderAll();
+      showToast('Signed out to public spectator view');
+    }
+
+    // ==================== SUPER ADMIN: OPERATOR MANAGEMENT ====================
+    function addOperator(e) {
+      e.preventDefault();
+      if (!isSuperAdmin()) return;
+      const name = document.getElementById('newOpName').value.trim();
+      const email = document.getElementById('newOpEmail').value.trim();
+      const role = document.getElementById('newOpRole').value;
+      const password = document.getElementById('newOpPassword').value.trim();
+      const assignment = document.getElementById('newOpAssignment').value.trim() || 'All Courts';
+      if (!name || !email || !password) return;
+
+      if (state.operators.some(o => o.email.toLowerCase() === email.toLowerCase())) {
+        alert('An operator with that email already exists.');
+        return;
+      }
+
+      state.operators.push({
+        id: uid('op'),
+        name,
+        email,
+        password,
+        role,
+        assignment,
+        active: true
+      });
+      saveState();
+      renderAll();
+      showToast('Added ' + (role === 'superadmin' ? 'Super Admin' : 'Operator') + ': ' + name);
+    }
+
+    function openEditOperator(opId) {
+      if (!isSuperAdmin()) return;
+      const op = state.operators.find(o => o.id === opId);
+      if (!op) return;
+      document.getElementById('editOpId').value = op.id;
+      document.getElementById('editOpName').value = op.name;
+      document.getElementById('editOpEmail').value = op.email;
+      document.getElementById('editOpRole').value = op.role;
+      document.getElementById('editOpPassword').value = op.password;
+      document.getElementById('editOpAssignment').value = op.assignment || '';
+      openModal('editOperatorModal');
+    }
+
+    function saveEditedOperator(e) {
+      e.preventDefault();
+      if (!isSuperAdmin()) return;
+      const id = document.getElementById('editOpId').value;
+      const op = state.operators.find(o => o.id === id);
+      if (!op) return;
+      op.name = document.getElementById('editOpName').value.trim();
+      op.email = document.getElementById('editOpEmail').value.trim();
+      op.role = document.getElementById('editOpRole').value;
+      op.password = document.getElementById('editOpPassword').value.trim();
+      op.assignment = document.getElementById('editOpAssignment').value.trim() || 'All Courts';
+
+      if (currentUser && currentUser.uid === op.id) {
+        currentUser.name = op.name;
+        currentUser.email = op.email;
+        currentUser.role = op.role;
+      }
+      saveState();
+      closeModal('editOperatorModal');
+      renderAll();
+      showToast('Updated operator account');
+    }
+
+    function toggleOperatorStatus(opId) {
+      if (!isSuperAdmin()) return;
+      const op = state.operators.find(o => o.id === opId);
+      if (!op) return;
+      if (currentUser && currentUser.uid === op.id) {
+        alert('You cannot disable your own active Super Admin account.');
+        return;
+      }
+      op.active = !op.active;
+      saveState();
+      renderAll();
+      showToast(op.name + (op.active ? ' enabled' : ' disabled'));
+    }
+
+    function removeOperator(opId) {
+      if (!isSuperAdmin()) return;
+      const op = state.operators.find(o => o.id === opId);
+      if (!op) return;
+      if (currentUser && currentUser.uid === op.id) {
+        alert('You cannot remove your own currently signed-in account.');
+        return;
+      }
+      const superAdmins = state.operators.filter(o => o.role === 'superadmin');
+      if (op.role === 'superadmin' && superAdmins.length <= 1) {
+        alert('At least one Super Admin must remain.');
+        return;
+      }
+      state.operators = state.operators.filter(o => o.id !== opId);
+      saveState();
+      renderAll();
+      showToast('Removed operator: ' + op.name);
+    }
+
+    // ==================== TOURNAMENT RULES EDITOR ====================
+    function openRulesEditor() {
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      document.getElementById('editRulesTitleInput').value = s.rulesTitle || DEFAULT_RULES_TITLE;
+      document.getElementById('editRulesTextInput').value = s.rulesText || DEFAULT_RULES_TEXT;
+      openModal('editRulesModal');
+    }
+
+    function saveTournamentRules(e) {
+      e.preventDefault();
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      s.rulesTitle = document.getElementById('editRulesTitleInput').value.trim();
+      s.rulesText = document.getElementById('editRulesTextInput').value.trim();
+      s.rulesUpdatedAt = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      saveState();
+      closeModal('editRulesModal');
+      renderAll();
+      showToast('Tournament rules updated live!');
+    }
+
+    // ==================== SEASONS & LIVE SYNC ====================
+    function switchSeason(seasonId) {
+      state.activeSeasonId = seasonId;
+      saveState();
+      renderAll();
+      showToast('Switched to ' + getActiveSeason().name);
+    }
+
+    function createNewSeason(e) {
+      e.preventDefault();
+      const name = document.getElementById('newSeasonName').value.trim();
+      const goal = parseInt(document.getElementById('newSeasonGoal').value, 10) || 5000;
+      const clone = document.getElementById('cloneLocationsCheck').checked;
+      const prev = getActiveSeason();
+      const newId = uid('season');
+
+      const clonedLocations = clone
+        ? prev.locations.map(loc => ({
+            id: uid('loc'),
+            name: loc.name,
+            address: loc.address,
+            courts: loc.courts.map(c => ({ id: uid('c'), name: c.name }))
+          }))
+        : [];
+
+      state.seasons.unshift({
+        id: newId,
+        name,
+        fundraiserGoal: goal,
+        fundsRaised: 0,
+        rulesTitle: prev.rulesTitle || DEFAULT_RULES_TITLE,
+        rulesText: prev.rulesText || DEFAULT_RULES_TEXT,
+        rulesUpdatedAt: new Date().toLocaleDateString(),
+        locations: clonedLocations,
+        teams: [],
+        matches: [],
+        bracket: [],
+        subscriptions: []
+      });
+      state.activeSeasonId = newId;
+      saveState();
+      closeModal('newSeasonModal');
+      document.getElementById('newSeasonName').value = '';
+      renderAll();
+      showToast('Created new annual tournament: ' + name);
+    }
+
+    function pushLiveUpdate() {
+      state.lastPushed = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      saveState();
+      renderHeader();
+      showToast('Live standings, rules & scores pushed to website!');
+    }
+
+    function updateFundsRaised(val) {
+      const s = getActiveSeason();
+      s.fundsRaised = Math.max(0, parseFloat(val) || 0);
+      saveState();
+      renderAll();
+      showToast('Fundraiser total updated!');
+    }
+
+    // ==================== SUBSCRIPTION DONATIONS ====================
+    function selectDonationFrequency(freq) {
+      donationFrequency = freq;
+      renderAll();
+    }
+
+    function selectDonationAmount(amt) {
+      donationAmount = amt;
+      renderAll();
+    }
+
+    function handleCustomDonationInput(val) {
+      const parsed = parseFloat(val);
+      if (!isNaN(parsed) && parsed > 0) {
+        donationAmount = parsed;
+      }
+    }
+
+    function quickDonateFromLive(freq, amt) {
+      donationFrequency = freq;
+      donationAmount = amt;
+      currentTab = 'donate';
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function submitSubscriptionDonation(e) {
+      e.preventDefault();
+      const s = getActiveSeason();
+      const donorNameInput = document.getElementById('subDonorName');
+      const teamShoutoutInput = document.getElementById('subTeamShoutout');
+      const customInput = document.getElementById('subCustomAmount');
+
+      let finalAmount = donationAmount;
+      if (customInput && customInput.value.trim() !== '') {
+        const customParsed = parseFloat(customInput.value);
+        if (!isNaN(customParsed) && customParsed >= 1) {
+          finalAmount = Math.round(customParsed * 100) / 100;
+        }
+      }
+
+      if (!finalAmount || finalAmount < 1) {
+        alert('Please select or enter a valid donation amount of at least $1.');
+        return;
+      }
+
+      const donorName = (donorNameInput ? donorNameInput.value.trim() : '') || 'Community Supporter';
+      const teamShoutout = teamShoutoutInput ? teamShoutoutInput.value : '';
+
+      if (!Array.isArray(s.subscriptions)) s.subscriptions = [];
+      const newSub = {
+        id: uid('sub'),
+        donorName,
+        frequency: donationFrequency,
+        amount: finalAmount,
+        teamShoutout,
+        status: 'active',
+        createdAt: new Date().toLocaleDateString()
+      };
+
+      s.subscriptions.unshift(newSub);
+      s.fundsRaised = Math.round(((s.fundsRaised || 0) + finalAmount) * 100) / 100;
+      saveState();
+
+      const freqLabel = donationFrequency === 'monthly' ? 'Monthly Subscription' : 'Annual / Per-Season Subscription';
+      document.getElementById('donationReceiptBody').innerHTML = `
+        <div class="flex justify-between py-1 border-b border-slate-200"><span class="text-slate-500">Supporter</span><span class="font-bold text-slate-900">${esc(newSub.donorName)}</span></div>
+        <div class="flex justify-between py-1 border-b border-slate-200"><span class="text-slate-500">Plan</span><span class="font-bold text-emerald-700">${freqLabel}</span></div>
+        <div class="flex justify-between py-1 border-b border-slate-200"><span class="text-slate-500">Recurring Amount</span><span class="font-black text-slate-900">$${newSub.amount.toLocaleString()} / ${donationFrequency === 'monthly' ? 'mo' : 'season'}</span></div>
+        ${newSub.teamShoutout ? `<div class="flex justify-between py-1 border-b border-slate-200"><span class="text-slate-500">Team Cheer</span><span class="font-semibold text-amber-700">${esc(newSub.teamShoutout)}</span></div>` : ''}
+        <div class="flex justify-between py-1"><span class="text-slate-500">Receipt ID</span><span class="font-mono text-slate-600">${esc(newSub.id.toUpperCase())}</span></div>
+      `;
+
+      renderAll();
+      openModal('donationReceiptModal');
+      showToast('Thank you! Recurring donation added to live fundraiser.');
+    }
+
+    function toggleSubscriptionStatus(subId) {
+      const s = getActiveSeason();
+      const sub = (s.subscriptions || []).find(item => item.id === subId);
+      if (!sub) return;
+      sub.status = sub.status === 'active' ? 'paused' : 'active';
+      saveState();
+      renderAll();
+      showToast('Subscription ' + (sub.status === 'active' ? 'resumed' : 'paused'));
+    }
+
+    function cancelSubscription(subId) {
+      const s = getActiveSeason();
+      const sub = (s.subscriptions || []).find(item => item.id === subId);
+      if (!sub) return;
+      sub.status = 'cancelled';
+      saveState();
+      renderAll();
+      showToast('Subscription cancelled');
+    }
+
+    // ==================== LOCATIONS & COURTS ====================
+    function addLocation(e) {
+      e.preventDefault();
+      const nameInput = document.getElementById('locNameInput');
+      const addrInput = document.getElementById('locAddrInput');
+      const name = nameInput.value.trim();
+      if (!name) return;
+      getActiveSeason().locations.push({
+        id: uid('loc'),
+        name,
+        address: addrInput.value.trim(),
+        courts: [{ id: uid('c'), name: 'Court 1' }]
+      });
+      nameInput.value = '';
+      addrInput.value = '';
+      saveState();
+      renderAll();
+      showToast('Added location: ' + name);
+    }
+
+    function removeLocation(locId) {
+      const s = getActiveSeason();
+      s.locations = s.locations.filter(l => l.id !== locId);
+      saveState();
+      renderAll();
+      showToast('Location removed');
+    }
+
+    function addCourt(locId, e) {
+      e.preventDefault();
+      const input = document.getElementById('courtInput-' + locId);
+      const name = input.value.trim();
+      if (!name) return;
+      const loc = getActiveSeason().locations.find(l => l.id === locId);
+      if (loc) {
+        loc.courts.push({ id: uid('c'), name });
+        input.value = '';
+        saveState();
+        renderAll();
+        showToast('Added ' + name);
+      }
+    }
+
+    function removeCourt(locId, courtId) {
+      const loc = getActiveSeason().locations.find(l => l.id === locId);
+      if (loc) {
+        loc.courts = loc.courts.filter(c => c.id !== courtId);
+        saveState();
+        renderAll();
+        showToast('Court removed');
+      }
+    }
+
+    // ==================== SELF-SERVICE TEAM REGISTRATION ====================
+    function selectCaptainShirt(size) {
+      selectedRegSize = size;
+      document.querySelectorAll('.cap-shirt-btn').forEach(btn => {
+        const active = btn.dataset.size === size;
+        btn.className = 'cap-shirt-btn px-3 py-1.5 rounded-lg text-xs font-bold border transition ' +
+          (active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100');
+      });
+    }
+
+    function syncDraftInputsFromDOM() {
+      const rows = document.querySelectorAll('.reg-player-row');
+      if (!rows.length) return;
+      regPlayerDrafts = Array.from(rows).map(row => ({
+        name: row.querySelector('.p-name').value,
+        age: row.querySelector('.p-age').value,
+        shirt: row.querySelector('.p-shirt').value
+      }));
+    }
+
+    function addRegPlayerRow() {
+      syncDraftInputsFromDOM();
+      regPlayerDrafts.push({ name: '', age: '', shirt: 'L' });
+      renderAll();
+    }
+
+    function removeRegPlayerRow(idx) {
+      syncDraftInputsFromDOM();
+      if (regPlayerDrafts.length <= 1) return;
+      regPlayerDrafts.splice(idx, 1);
+      renderAll();
+    }
+
+    function submitSelfRegistration(e) {
+      e.preventDefault();
+      syncDraftInputsFromDOM();
+      const teamName = document.getElementById('regTeamName').value.trim();
+      const division = document.getElementById('regDivision').value;
+      const captainName = document.getElementById('regCaptainName').value.trim();
+      const captainPhone = document.getElementById('regCaptainPhone').value.trim();
+      const captainEmail = document.getElementById('regCaptainEmail').value.trim();
+      const captainAge = parseInt(document.getElementById('regCaptainAge').value, 10) || '';
+      const agreed = document.getElementById('regRulesCheck').checked;
+
+      if (!teamName || !captainName || !captainPhone || !captainAge) {
+        alert('Please fill out Team Name, Captain Name, Phone, and Age.');
+        return;
+      }
+      if (!agreed) {
+        alert('You must agree to the official tournament rules before registering.');
+        return;
+      }
+
+      const players = [
+        { name: captainName, age: captainAge, shirt: selectedRegSize, isCaptain: true }
+      ];
+
+      regPlayerDrafts.forEach(p => {
+        if (p.name.trim()) {
+          players.push({
+            name: p.name.trim(),
+            age: parseInt(p.age, 10) || '',
+            shirt: p.shirt || 'L',
+            isCaptain: false
+          });
+        }
+      });
+
+      getActiveSeason().teams.push({
+        id: uid('t'),
+        name: teamName,
+        division,
+        captain: captainName,
+        captainPhone,
+        captainEmail,
+        captainAge,
+        captainShirt: selectedRegSize,
+        agreedToRules: true,
+        registeredAt: new Date().toLocaleDateString(),
+        players
+      });
+
+      // Reset form drafts
+      regPlayerDrafts = [
+        { name: '', age: '', shirt: 'L' },
+        { name: '', age: '', shirt: 'M' },
+        { name: '', age: '', shirt: 'XL' }
+      ];
+      selectedRegSize = 'L';
+      saveState();
+      currentTab = 'teams';
+      renderAll();
+      showToast('Team "' + teamName + '" registered! (' + players.length + ' shirts logged)');
+    }
+
+    function removeTeam(teamId) {
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      s.teams = s.teams.filter(t => t.id !== teamId);
+      s.matches = s.matches.filter(m => m.teamAId !== teamId && m.teamBId !== teamId);
+      saveState();
+      renderAll();
+      showToast('Team removed');
+    }
+
+    // ==================== SCORING & STANDINGS ====================
+    function addMatch(e) {
+      e.preventDefault();
+      const s = getActiveSeason();
+      const teamAId = document.getElementById('matchTeamA').value;
+      const teamBId = document.getElementById('matchTeamB').value;
+      const courtId = document.getElementById('matchCourt').value;
+      const round = document.getElementById('matchRound').value;
+
+      if (!teamAId || !teamBId || teamAId === teamBId) {
+        alert('Please choose two different teams.');
+        return;
+      }
+      s.matches.unshift({
+        id: uid('m'),
+        round,
+        courtId,
+        teamAId,
+        teamBId,
+        scoreA: 0,
+        scoreB: 0,
+        status: 'live'
+      });
+      saveState();
+      renderAll();
+      showToast('Match added to scoreboard');
+    }
+
+    function adjustScore(matchId, side, delta) {
+      if (!isOperatorOrAdmin()) return;
+      const match = getActiveSeason().matches.find(m => m.id === matchId);
+      if (!match) return;
+      if (side === 'A') match.scoreA = Math.max(0, match.scoreA + delta);
+      if (side === 'B') match.scoreB = Math.max(0, match.scoreB + delta);
+      if (match.status === 'scheduled') match.status = 'live';
+      saveState();
+      renderAll();
+    }
+
+    function setMatchStatus(matchId, status) {
+      if (!isOperatorOrAdmin()) return;
+      const match = getActiveSeason().matches.find(m => m.id === matchId);
+      if (!match) return;
+      match.status = status;
+      saveState();
+      renderAll();
+      showToast('Match marked ' + status.toUpperCase());
+    }
+
+    function deleteMatch(matchId) {
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      s.matches = s.matches.filter(m => m.id !== matchId);
+      saveState();
+      renderAll();
+      showToast('Match deleted');
+    }
+
+    function calculateStandings() {
+      const s = getActiveSeason();
+      const map = {};
+      s.teams.forEach(t => {
+        map[t.id] = {
+          team: t,
+          gp: 0,
+          wins: 0,
+          losses: 0,
+          pf: 0,
+          pa: 0,
+          diff: 0,
+          winPct: 0
+        };
+      });
+
+      s.matches.forEach(m => {
+        if (m.status === 'scheduled') return;
+        const a = map[m.teamAId];
+        const b = map[m.teamBId];
+        if (!a || !b) return;
+
+        a.pf += m.scoreA;
+        a.pa += m.scoreB;
+        b.pf += m.scoreB;
+        b.pa += m.scoreA;
+
+        if (m.status === 'final') {
+          a.gp += 1;
+          b.gp += 1;
+          if (m.scoreA > m.scoreB) {
+            a.wins += 1;
+            b.losses += 1;
+          } else if (m.scoreB > m.scoreA) {
+            b.wins += 1;
+            a.losses += 1;
+          }
+        }
+      });
+
+      const list = Object.values(map).map(row => {
+        row.diff = row.pf - row.pa;
+        row.winPct = row.gp > 0 ? row.wins / row.gp : 0;
+        return row;
+      });
+
+      list.sort((x, y) => {
+        if (y.winPct !== x.winPct) return y.winPct - x.winPct;
+        if (y.diff !== x.diff) return y.diff - x.diff;
+        return y.pf - x.pf;
+      });
+
+      return list;
+    }
+
+    // ==================== BRACKET GENERATION ====================
+    function generateBracketFromDiff() {
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      const standings = calculateStandings();
+      if (standings.length < 2) {
+        alert('Register at least 2 teams to generate a bracket.');
+        return;
+      }
+
+      const ranked = [...standings].sort((a, b) => {
+        if (b.diff !== a.diff) return b.diff - a.diff;
+        if (b.winPct !== a.winPct) return b.winPct - a.winPct;
+        return b.pf - a.pf;
+      });
+
+      const seededTeams = ranked.slice(0, Math.min(8, ranked.length)).map((r, idx) => ({
+        seed: idx + 1,
+        teamId: r.team.id,
+        name: r.team.name,
+        diff: r.diff
+      }));
+
+      const rounds = [];
+      if (seededTeams.length >= 4) {
+        const top4 = seededTeams.slice(0, 4);
+        rounds.push({
+          name: 'Semifinals (Seeded by Point Differential)',
+          matches: [
+            { id: 'b-sf1', seedA: top4[0].seed, teamAId: top4[0].teamId, scoreA: 0, seedB: top4[3].seed, teamBId: top4[3].teamId, scoreB: 0, winnerId: null },
+            { id: 'b-sf2', seedA: top4[1].seed, teamAId: top4[1].teamId, scoreA: 0, seedB: top4[2].seed, teamBId: top4[2].teamId, scoreB: 0, winnerId: null }
+          ]
+        });
+        rounds.push({
+          name: 'Championship Final',
+          matches: [
+            { id: 'b-final', seedA: null, teamAId: null, scoreA: 0, seedB: null, teamBId: null, scoreB: 0, winnerId: null }
+          ]
+        });
+      } else {
+        rounds.push({
+          name: 'Championship Final (Seeded by Point Differential)',
+          matches: [
+            { id: 'b-final', seedA: seededTeams[0].seed, teamAId: seededTeams[0].teamId, scoreA: 0, seedB: seededTeams[1].seed, teamBId: seededTeams[1].teamId, scoreB: 0, winnerId: null }
+          ]
+        });
+      }
+
+      s.bracket = rounds;
+      saveState();
+      renderAll();
+      showToast('Elimination bracket seeded by Point Differential!');
+    }
+
+    function updateBracketScore(roundIdx, matchIdx, side, delta) {
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      const m = s.bracket[roundIdx] && s.bracket[roundIdx].matches[matchIdx];
+      if (!m || !m.teamAId || !m.teamBId) return;
+      if (side === 'A') m.scoreA = Math.max(0, m.scoreA + delta);
+      if (side === 'B') m.scoreB = Math.max(0, m.scoreB + delta);
+      saveState();
+      renderAll();
+    }
+
+    function advanceBracketWinner(roundIdx, matchIdx) {
+      if (!isOperatorOrAdmin()) return;
+      const s = getActiveSeason();
+      const m = s.bracket[roundIdx] && s.bracket[roundIdx].matches[matchIdx];
+      if (!m || !m.teamAId || !m.teamBId) return;
+      if (m.scoreA === m.scoreB) {
+        alert('Scores are tied. Adjust the score before advancing a winner.');
+        return;
+      }
+      const winTeamId = m.scoreA > m.scoreB ? m.teamAId : m.teamBId;
+      const winSeed = m.scoreA > m.scoreB ? m.seedA : m.seedB;
+      m.winnerId = winTeamId;
+
+      if (s.bracket[roundIdx + 1]) {
+        const finalMatch = s.bracket[roundIdx + 1].matches[0];
+        if (matchIdx === 0) {
+          finalMatch.teamAId = winTeamId;
+          finalMatch.seedA = winSeed;
+        } else {
+          finalMatch.teamBId = winTeamId;
+          finalMatch.seedB = winSeed;
+        }
+      }
+      saveState();
+      renderAll();
+      showToast('Winner advanced in bracket!');
+    }
+
+    // ==================== HELPERS ====================
+    function getTeamName(teamId) {
+      if (!teamId) return 'TBD';
+      const t = getActiveSeason().teams.find(x => x.id === teamId);
+      return t ? t.name : 'Unknown Team';
+    }
+
+    function getCourtLabel(courtId) {
+      for (const loc of getActiveSeason().locations) {
+        const c = loc.courts.find(x => x.id === courtId);
+        if (c) return loc.name + ' • ' + c.name;
+      }
+      return 'Unassigned Court';
+    }
+
+    function getAllCourts() {
+      const list = [];
+      getActiveSeason().locations.forEach(loc => {
+        loc.courts.forEach(c => {
+          list.push({ id: c.id, label: loc.name + ' — ' + c.name });
+        });
+      });
+      return list;
+    }
+
+    function copyEmbedCode() {
+      const baseUrl = window.location.href.split('?')[0];
+      const code = '<iframe src="' + baseUrl + '?embed=true" width="100%" height="820" frameborder="0" style="border-radius:16px;"></iframe>';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(() => showToast('Website embed code copied to clipboard!')).catch(() => prompt('Copy this embed code:', code));
+      } else {
+        prompt('Copy this embed code:', code);
+      }
+    }
+
+    // ==================== RENDERING ====================
+    function renderHeader() {
+      const select = document.getElementById('seasonSelect');
+      select.innerHTML = state.seasons.map(s =>
+        `<option value="${s.id}" ${s.id === state.activeSeasonId ? 'selected' : ''}>${esc(s.name)}</option>`
+      ).join('');
+
+      document.getElementById('newSeasonBtn').classList.toggle('hidden', !isOperatorOrAdmin());
+      document.getElementById('lastPushLabel').textContent = 'Last pushed: ' + state.lastPushed;
+
+      const authArea = document.getElementById('authArea');
+      const banner = document.getElementById('operatorBanner');
+      if (currentUser) {
+        authArea.innerHTML = `
+          <button onclick="handleLogout()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition">
+            Sign Out
+          </button>
+        `;
+        banner.classList.remove('hidden');
+        document.getElementById('operatorNameLabel').textContent = currentUser.name;
+        const roleBadge = document.getElementById('roleBadge');
+        roleBadge.textContent = isSuperAdmin() ? 'Super Admin' : 'Court Operator';
+        roleBadge.className = isSuperAdmin()
+          ? 'px-2 py-0.5 rounded bg-slate-900 text-amber-400 font-bold text-xs uppercase tracking-wide'
+          : 'px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold text-xs uppercase tracking-wide';
+      } else {
+        authArea.innerHTML = `
+          <button onclick="openModal('loginModal')" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold shadow transition">
+            Operator Sign In
+          </button>
+        `;
+        banner.classList.add('hidden');
+      }
+
+      const tabs = [
+        { id: 'live', label: 'Live Website Feed' },
+        { id: 'register', label: 'Register a Team' },
+        { id: 'donate', label: 'Donate / Subscriptions' },
+        { id: 'scores', label: isOperatorOrAdmin() ? 'Scoreboard (Edit)' : 'Matches & Scores' },
+        { id: 'brackets', label: 'Brackets' },
+        { id: 'teams', label: 'Teams & Shirts' },
+        { id: 'courts', label: 'Locations & Courts' }
+      ];
+      if (isSuperAdmin()) {
+        tabs.push({ id: 'operators', label: 'Operators & Admin' });
+      }
+
+      document.getElementById('mainNav').innerHTML = tabs.map(t => {
+        const active = currentTab === t.id;
+        return `
+          <button onclick="currentTab='${t.id}'; renderAll();"
+            class="px-3.5 py-2 rounded-lg whitespace-nowrap transition ${active ? 'bg-amber-500 text-slate-950 font-bold shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800'}">
+            ${t.label}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderLiveTab() {
+      const s = getActiveSeason();
+      const standings = calculateStandings();
+      const pct = Math.min(100, Math.round((s.fundsRaised / Math.max(1, s.fundraiserGoal)) * 100));
+      const activeSubs = (s.subscriptions || []).filter(sub => sub.status === 'active');
+
+      return `
+        <div class="space-y-6">
+          <!-- Hero & Fundraiser Progress -->
+          <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white rounded-2xl p-6 sm:p-8 shadow-lg border border-slate-700">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div class="space-y-2 max-w-2xl">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold uppercase tracking-wider">
+                  Official Public Tournament Feed
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">${esc(s.name)}</h1>
+                <p class="text-sm text-slate-300">Follow real-time court scores, point-differential standings, and elimination brackets—or register your team online.</p>
+                <div class="flex flex-wrap gap-2 pt-2 no-embed">
+                  <button onclick="currentTab='register'; renderAll();" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow transition">
+                    Register Your Team
+                  </button>
+                  <button onclick="currentTab='donate'; renderAll();" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shadow transition">
+                    Subscribe &amp; Donate
+                  </button>
+                  <button onclick="openModal('rulesModal')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 text-xs font-semibold transition">
+                    View Tournament Rules
+                  </button>
+                  <button onclick="copyEmbedCode()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition">
+                    Copy Website Embed Code
+                  </button>
+                </div>
+              </div>
+
+              <!-- Fundraiser Meter -->
+              <div class="bg-slate-950/60 border border-slate-700/80 rounded-2xl p-5 min-w-[270px] sm:min-w-[320px]">
+                <div class="flex items-baseline justify-between mb-1">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Fundraiser Total</span>
+                  <span class="text-xs font-bold text-emerald-400">${pct}% of Goal</span>
+                </div>
+                <div class="text-3xl font-black text-white mb-2">
+                  $${s.fundsRaised.toLocaleString()} <span class="text-sm font-normal text-slate-400">/ $${s.fundraiserGoal.toLocaleString()}</span>
+                </div>
+                <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                  <div class="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full transition-all duration-500" style="width:${pct}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-emerald-300 mt-2">
+                  <span>${activeSubs.length} active recurring supporter${activeSubs.length === 1 ? '' : 's'}</span>
+                  <button onclick="currentTab='donate'; renderAll();" class="underline hover:text-white font-semibold no-embed">Become a subscriber &rarr;</button>
+                </div>
+                ${isOperatorOrAdmin() ? `
+                  <div class="mt-3 pt-3 border-t border-slate-800 flex items-center gap-2">
+                    <label class="text-[11px] text-slate-400">Update Raised ($):</label>
+                    <input type="number" value="${s.fundsRaised}" onchange="updateFundsRaised(this.value)"
+                      class="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-white font-semibold" />
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <!-- Recurring Subscription Donation Callout -->
+          <div class="bg-gradient-to-r from-emerald-50 via-white to-amber-50 rounded-2xl border border-emerald-200 p-5 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 no-embed">
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                Sustaining Sponsor &amp; Recurring Subscriptions
+              </div>
+              <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Support our annual volleyball fundraiser all year round</h2>
+              <p class="text-xs text-slate-600">Set up a monthly or per-season recurring donation to help cover gym rentals, tournament shirts, and our community cause.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button onclick="quickDonateFromLive('monthly', 15)" class="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 text-slate-800 border border-slate-300 text-xs font-bold transition">$15/mo</button>
+              <button onclick="quickDonateFromLive('monthly', 25)" class="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 text-slate-800 border border-slate-300 text-xs font-bold transition">$25/mo</button>
+              <button onclick="quickDonateFromLive('annual', 100)" class="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 text-slate-800 border border-slate-300 text-xs font-bold transition">$100/season</button>
+              <button onclick="currentTab='donate'; renderAll();" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+                Set Up Subscription
+              </button>
+            </div>
+          </div>
+
+          <!-- Live Scores Strip -->
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-lg font-bold text-slate-900">Live &amp; Recent Court Scores</h2>
+              <span class="text-xs text-slate-500">${s.matches.length} total matches</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${s.matches.map(m => `
+                <div class="bg-white rounded-2xl border ${m.status === 'live' ? 'border-emerald-400 ring-2 ring-emerald-500/15' : 'border-slate-200'} p-4 shadow-sm">
+                  <div class="flex items-center justify-between text-xs mb-3">
+                    <span class="font-semibold text-slate-500 truncate pr-2">${esc(getCourtLabel(m.courtId))}</span>
+                    <span class="px-2 py-0.5 rounded-full font-bold uppercase text-[10px] shrink-0 ${
+                      m.status === 'live' ? 'bg-emerald-100 text-emerald-800' :
+                      m.status === 'final' ? 'bg-slate-100 text-slate-700' : 'bg-amber-100 text-amber-800'
+                    }">${m.status}</span>
+                  </div>
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-900">${esc(getTeamName(m.teamAId))}</span>
+                      <span class="text-xl font-black ${m.scoreA > m.scoreB && m.status === 'final' ? 'text-emerald-600' : 'text-slate-900'}">${m.scoreA}</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-900">${esc(getTeamName(m.teamBId))}</span>
+                      <span class="text-xl font-black ${m.scoreB > m.scoreA && m.status === 'final' ? 'text-emerald-600' : 'text-slate-900'}">${m.scoreB}</span>
+                    </div>
+                  </div>
+                </div>
+              `).join('') || '<p class="text-sm text-slate-500">No matches scheduled yet.</p>'}
+            </div>
+          </div>
+
+          <!-- Standings Table -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-bold text-slate-900">Live Standings &amp; Point Differentials</h2>
+                <p class="text-xs text-slate-500">Ranked by Win % followed by Point Differential (PF &minus; PA). Used to seed brackets.</p>
+              </div>
+              <button onclick="currentTab='brackets'; renderAll();" class="text-xs font-bold text-amber-600 hover:text-amber-700">
+                View Tournament Bracket &rarr;
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-3">Rank</th>
+                    <th class="px-4 py-3">Team</th>
+                    <th class="px-4 py-3 text-center">W-L</th>
+                    <th class="px-4 py-3 text-center">PF</th>
+                    <th class="px-4 py-3 text-center">PA</th>
+                    <th class="px-4 py-3 text-center">Point Diff</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${standings.map((row, idx) => `
+                    <tr class="hover:bg-slate-50/80">
+                      <td class="px-4 py-3 font-extrabold text-slate-500">#${idx + 1}</td>
+                      <td class="px-4 py-3">
+                        <div class="font-bold text-slate-900">${esc(row.team.name)}</div>
+                        <div class="text-xs text-slate-500">${esc(row.team.division || 'Open')} &bull; Capt. ${esc(row.team.captain)}</div>
+                      </td>
+                      <td class="px-4 py-3 text-center font-semibold">${row.wins}-${row.losses}</td>
+                      <td class="px-4 py-3 text-center text-slate-600">${row.pf}</td>
+                      <td class="px-4 py-3 text-center text-slate-600">${row.pa}</td>
+                      <td class="px-4 py-3 text-center">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-extrabold ${
+                          row.diff > 0 ? 'bg-emerald-100 text-emerald-800' :
+                          row.diff < 0 ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'
+                        }">
+                          ${row.diff > 0 ? '+' + row.diff : row.diff}
+                        </span>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDonateTab() {
+      const s = getActiveSeason();
+      const subs = s.subscriptions || [];
+      const activeSubs = subs.filter(item => item.status === 'active');
+      const monthlyRecurring = activeSubs
+        .filter(item => item.frequency === 'monthly')
+        .reduce((sum, item) => sum + item.amount, 0);
+      const annualRecurring = activeSubs
+        .filter(item => item.frequency === 'annual')
+        .reduce((sum, item) => sum + item.amount, 0);
+      const pct = Math.min(100, Math.round((s.fundsRaised / Math.max(1, s.fundraiserGoal)) * 100));
+
+      return `
+        <div class="max-w-4xl mx-auto space-y-6">
+          <!-- Main Subscription Donation Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+            <div class="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-slate-200">
+              <div>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold uppercase tracking-wider mb-2">
+                  Recurring Fundraiser Support
+                </span>
+                <h2 class="text-2xl font-extrabold text-slate-900">Subscription Donations</h2>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">Become a recurring supporter for <strong>${esc(s.name)}</strong> and future annual tournaments.</p>
+              </div>
+              <div class="bg-slate-900 text-white rounded-xl px-4 py-3 text-right min-w-[180px]">
+                <div class="text-[11px] uppercase tracking-wider text-slate-400">Raised So Far</div>
+                <div class="text-xl font-black text-emerald-400">$${s.fundsRaised.toLocaleString()} <span class="text-xs font-normal text-slate-400">/ $${s.fundraiserGoal.toLocaleString()}</span></div>
+                <div class="text-[11px] text-slate-300 mt-0.5">${pct}% of season goal</div>
+              </div>
+            </div>
+
+            <form onsubmit="submitSubscriptionDonation(event)" class="space-y-5 mt-6">
+              <!-- Frequency Toggle -->
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">1. Choose Subscription Schedule</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button type="button" onclick="selectDonationFrequency('monthly')"
+                    class="p-4 rounded-xl border text-left transition ${donationFrequency === 'monthly' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'}">
+                    <div class="flex items-center justify-between">
+                      <span class="font-extrabold text-sm">Monthly Subscription</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${donationFrequency === 'monthly' ? 'bg-emerald-500 text-slate-950' : 'bg-emerald-100 text-emerald-800'}">Most Popular</span>
+                    </div>
+                    <p class="text-xs mt-1 ${donationFrequency === 'monthly' ? 'text-slate-300' : 'text-slate-500'}">Billed automatically every month to support year-round community outreach.</p>
+                  </button>
+
+                  <button type="button" onclick="selectDonationFrequency('annual')"
+                    class="p-4 rounded-xl border text-left transition ${donationFrequency === 'annual' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'}">
+                    <div class="flex items-center justify-between">
+                      <span class="font-extrabold text-sm">Annual / Per-Season</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${donationFrequency === 'annual' ? 'bg-amber-400 text-slate-950' : 'bg-amber-100 text-amber-800'}">Yearly Sponsor</span>
+                    </div>
+                    <p class="text-xs mt-1 ${donationFrequency === 'annual' ? 'text-slate-300' : 'text-slate-500'}">Renews once every tournament season to sponsor courts, nets, and player jerseys.</p>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Preset & Custom Amount -->
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">2. Select Recurring Amount</label>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  ${[10, 25, 50, 100].map(amt => {
+                    const isSelected = donationAmount === amt;
+                    return `
+                      <button type="button" onclick="selectDonationAmount(${amt})"
+                        class="py-3 px-4 rounded-xl border text-center transition ${isSelected ? 'bg-amber-500 text-slate-950 border-amber-500 font-black shadow-sm' : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50 font-bold'}">
+                        <div class="text-lg">$${amt}</div>
+                        <div class="text-[11px] font-medium ${isSelected ? 'text-slate-900' : 'text-slate-500'}">per ${donationFrequency === 'monthly' ? 'month' : 'season'}</div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                  <span class="text-xs font-semibold text-slate-600">Or custom amount ($):</span>
+                  <input id="subCustomAmount" type="number" min="1" step="1" placeholder="Enter custom $"
+                    oninput="handleCustomDonationInput(this.value)"
+                    class="w-40 px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                </div>
+              </div>
+
+              <!-- Supporter Details -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Supporter / Business Name (Optional)</label>
+                  <input id="subDonorName" type="text" placeholder="Leave blank to give anonymously"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Cheer for a Team (Optional)</label>
+                  <select id="subTeamShoutout" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    <option value="">General Fundraiser Support</option>
+                    ${s.teams.map(t => `<option value="${esc(t.name)}">${esc(t.name)} (Capt. ${esc(t.captain)})</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="text-xs text-slate-600">
+                  Summary: <strong class="text-slate-900">$${donationAmount}</strong> billed <strong class="text-slate-900">${donationFrequency === 'monthly' ? 'monthly' : 'annually'}</strong>. Pause or cancel anytime.
+                </div>
+                <button type="submit" class="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow transition shrink-0">
+                  Start ${donationFrequency === 'monthly' ? 'Monthly' : 'Annual'} Pledge
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Public Supporter Wall & Management -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-lg font-bold text-slate-900">Active Subscription Supporters (${activeSubs.length})</h3>
+                <p class="text-xs text-slate-500">
+                  Recurring Commitments: <strong>$${monthlyRecurring.toLocaleString()}/mo</strong> &bull; <strong>$${annualRecurring.toLocaleString()}/season</strong>
+                </p>
+              </div>
+            </div>
+
+            ${subs.length === 0 ? `
+              <p class="text-sm text-slate-500">No subscription pledges yet. Be the first recurring supporter above!</p>
+            ` : `
+              <div class="divide-y divide-slate-100">
+                ${subs.map(sub => `
+                  <div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-bold text-slate-900 text-sm">${esc(sub.donorName)}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          sub.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
+                          sub.status === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'
+                        }">
+                          ${sub.status.toUpperCase()}
+                        </span>
+                        <span class="text-xs font-extrabold text-slate-800">$${sub.amount}/${sub.frequency === 'monthly' ? 'mo' : 'yr'}</span>
+                      </div>
+                      <div class="text-xs text-slate-500 mt-0.5">
+                        Started ${esc(sub.createdAt)}
+                        ${sub.teamShoutout ? ` &bull; Cheering for <strong class="text-amber-700">${esc(sub.teamShoutout)}</strong>` : ''}
+                      </div>
+                    </div>
+
+                    ${sub.status !== 'cancelled' ? `
+                      <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="toggleSubscriptionStatus('${sub.id}')"
+                          class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700">
+                          ${sub.status === 'active' ? 'Pause' : 'Resume'}
+                        </button>
+                        <button onclick="cancelSubscription('${sub.id}')"
+                          class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">
+                          Cancel
+                        </button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRegisterTab() {
+      const s = getActiveSeason();
+      const sizes = ['S', 'M', 'L', 'XL', 'XXL'];
+
+      return `
+        <div class="max-w-3xl mx-auto">
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+            <div class="border-b border-slate-200 pb-4 mb-6">
+              <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold uppercase tracking-wider mb-2">
+                Online Team Sign-Up
+              </div>
+              <h2 class="text-2xl font-extrabold text-slate-900">Register Your Team — ${esc(s.name)}</h2>
+              <p class="text-xs sm:text-sm text-slate-500 mt-1">Complete your team captain details, player roster, ages, and t-shirt sizes below. Your roster syncs immediately to the tournament director.</p>
+            </div>
+
+            <form onsubmit="submitSelfRegistration(event)" class="space-y-6">
+              <!-- Team Info -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Team Name *</label>
+                  <input id="regTeamName" type="text" required placeholder="e.g., Spike Tyson"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Division</label>
+                  <select id="regDivision" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    <option value="Competitive">Competitive</option>
+                    <option value="Recreation">Recreation</option>
+                    <option value="Co-Ed">Co-Ed</option>
+                    <option value="Youth / Student">Youth / Student</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Team Captain Section -->
+              <div class="bg-slate-50 rounded-2xl p-5 border border-slate-200 space-y-4">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wide">Team Captain Information</h3>
+                  <span class="text-[11px] font-semibold text-slate-500">Included in T-shirt count</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Captain Full Name *</label>
+                    <input id="regCaptainName" type="text" required placeholder="First & Last Name"
+                      class="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Captain Phone Number *</label>
+                    <input id="regCaptainPhone" type="tel" required placeholder="(555) 123-4567"
+                      class="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Captain Email <span class="text-slate-400 font-normal">(Optional)</span></label>
+                    <input id="regCaptainEmail" type="email" placeholder="captain@email.com"
+                      class="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Captain Age *</label>
+                    <input id="regCaptainAge" type="number" required min="10" max="99" placeholder="Age"
+                      class="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Captain Shirt Size *</label>
+                    <div class="flex gap-1.5 flex-wrap">
+                      ${sizes.map(sz => `
+                        <button type="button" data-size="${sz}" onclick="selectCaptainShirt('${sz}')"
+                          class="cap-shirt-btn px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                            selectedRegSize === sz ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }">${sz}</button>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Additional Team Players -->
+              <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wide">Team Roster (Additional Players)</h3>
+                    <p class="text-xs text-slate-500">Enter each teammate's name, age, and t-shirt size.</p>
+                  </div>
+                  <button type="button" onclick="addRegPlayerRow()"
+                    class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
+                    + Add Player
+                  </button>
+                </div>
+
+                <div class="space-y-2.5">
+                  ${regPlayerDrafts.map((p, idx) => `
+                    <div class="reg-player-row grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                      <div class="col-span-6 sm:col-span-6">
+                        <input type="text" value="${esc(p.name)}" placeholder="Player ${idx + 2} Full Name"
+                          class="p-name w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                      </div>
+                      <div class="col-span-3 sm:col-span-2">
+                        <input type="number" min="8" max="99" value="${esc(p.age)}" placeholder="Age"
+                          class="p-age w-full px-2.5 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+                      </div>
+                      <div class="col-span-2 sm:col-span-3">
+                        <select class="p-shirt w-full px-2 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold">
+                          ${sizes.map(sz => `<option value="${sz}" ${p.shirt === sz ? 'selected' : ''}>Shirt: ${sz}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div class="col-span-1 text-right">
+                        <button type="button" onclick="removeRegPlayerRow(${idx})" title="Remove player"
+                          class="text-slate-400 hover:text-rose-600 font-bold text-lg px-1">&times;</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- Tournament Rules & Mandatory Agreement -->
+              <div class="bg-amber-50/70 rounded-2xl p-4 sm:p-5 border border-amber-200 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-extrabold text-slate-900">${esc(s.rulesTitle || DEFAULT_RULES_TITLE)}</h3>
+                  ${isOperatorOrAdmin() ? `
+                    <button type="button" onclick="openRulesEditor()" class="text-xs font-bold text-amber-800 underline">Edit Rules</button>
+                  ` : ''}
+                </div>
+                <div class="text-xs text-slate-700 whitespace-pre-line bg-white p-3.5 rounded-xl border border-amber-200/80 max-h-40 overflow-y-auto leading-relaxed">${esc(s.rulesText || DEFAULT_RULES_TEXT)}</div>
+                <label class="flex items-start gap-2.5 text-xs text-slate-800 font-medium cursor-pointer pt-1">
+                  <input id="regRulesCheck" type="checkbox" required class="mt-0.5 rounded text-amber-500 focus:ring-amber-500" />
+                  <span>As Team Captain, I confirm that all listed players have read and agree to abide by the official tournament rules and waiver above. *</span>
+                </label>
+              </div>
+
+              <button type="submit" class="w-full py-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm rounded-xl shadow-md transition">
+                Complete Team Registration
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderScoresTab() {
+      const s = getActiveSeason();
+      const courts = getAllCourts();
+
+      return `
+        <div class="space-y-6">
+          ${isOperatorOrAdmin() ? `
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <h2 class="text-base font-bold text-slate-900 mb-3">Schedule / Start New Match</h2>
+              <form onsubmit="addMatch(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <select id="matchTeamA" required class="px-3 py-2.5 rounded-xl border border-slate-300 text-sm">
+                  <option value="">Select Team A...</option>
+                  ${s.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}
+                </select>
+                <select id="matchTeamB" required class="px-3 py-2.5 rounded-xl border border-slate-300 text-sm">
+                  <option value="">Select Team B...</option>
+                  ${s.teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}
+                </select>
+                <select id="matchCourt" class="px-3 py-2.5 rounded-xl border border-slate-300 text-sm">
+                  ${courts.map(c => `<option value="${c.id}">${esc(c.label)}</option>`).join('') || '<option value="">No Courts Added</option>'}
+                </select>
+                <select id="matchRound" class="px-3 py-2.5 rounded-xl border border-slate-300 text-sm">
+                  <option value="Pool Play">Pool Play</option>
+                  <option value="Quarterfinal">Quarterfinal</option>
+                  <option value="Semifinal">Semifinal</option>
+                  <option value="Championship">Championship</option>
+                </select>
+                <button type="submit" class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm rounded-xl shadow">
+                  + Add Match
+                </button>
+              </form>
+            </div>
+          ` : `
+            <div class="bg-slate-100 border border-slate-200 rounded-xl p-4 text-xs sm:text-sm text-slate-700 flex items-center justify-between">
+              <span>Viewing live scores in spectator mode. Court operators can sign in to update scores from their phones.</span>
+              <button onclick="openModal('loginModal')" class="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold shrink-0 ml-3">Sign In</button>
+            </div>
+          `}
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${s.matches.map(m => `
+              <div class="bg-white rounded-2xl border ${m.status === 'live' ? 'border-emerald-400 ring-2 ring-emerald-500/15' : 'border-slate-200'} p-5 shadow-sm">
+                <div class="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
+                  <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600">${esc(m.round)}</span>
+                    <div class="text-xs text-slate-500">${esc(getCourtLabel(m.courtId))}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    ${isOperatorOrAdmin() ? `
+                      <select onchange="setMatchStatus('${m.id}', this.value)"
+                        class="text-xs font-bold rounded-lg px-2.5 py-1 border border-slate-300 bg-slate-50">
+                        <option value="scheduled" ${m.status === 'scheduled' ? 'selected' : ''}>Scheduled</option>
+                        <option value="live" ${m.status === 'live' ? 'selected' : ''}>LIVE</option>
+                        <option value="final" ${m.status === 'final' ? 'selected' : ''}>FINAL</option>
+                      </select>
+                      <button onclick="deleteMatch('${m.id}')" title="Delete Match" class="text-slate-400 hover:text-rose-600 px-1.5 text-lg">&times;</button>
+                    ` : `
+                      <span class="px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
+                        m.status === 'live' ? 'bg-emerald-100 text-emerald-800' :
+                        m.status === 'final' ? 'bg-slate-200 text-slate-800' : 'bg-amber-100 text-amber-800'
+                      }">${m.status}</span>
+                    `}
+                  </div>
+                </div>
+
+                <!-- Team A -->
+                <div class="flex items-center justify-between gap-3 mb-3">
+                  <div class="font-bold text-base text-slate-900 truncate">${esc(getTeamName(m.teamAId))}</div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    ${isOperatorOrAdmin() ? `
+                      <button onclick="adjustScore('${m.id}', 'A', -1)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 font-black text-lg text-slate-700">&minus;</button>
+                    ` : ''}
+                    <span class="w-10 text-center text-2xl font-black text-slate-900">${m.scoreA}</span>
+                    ${isOperatorOrAdmin() ? `
+                      <button onclick="adjustScore('${m.id}', 'A', 1)" class="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 font-black text-lg text-white shadow-sm">+</button>
+                    ` : ''}
+                  </div>
+                </div>
+
+                <!-- Team B -->
+                <div class="flex items-center justify-between gap-3">
+                  <div class="font-bold text-base text-slate-900 truncate">${esc(getTeamName(m.teamBId))}</div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    ${isOperatorOrAdmin() ? `
+                      <button onclick="adjustScore('${m.id}', 'B', -1)" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 font-black text-lg text-slate-700">&minus;</button>
+                    ` : ''}
+                    <span class="w-10 text-center text-2xl font-black text-slate-900">${m.scoreB}</span>
+                    ${isOperatorOrAdmin() ? `
+                      <button onclick="adjustScore('${m.id}', 'B', 1)" class="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 font-black text-lg text-white shadow-sm">+</button>
+                    ` : ''}
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderBracketsTab() {
+      const s = getActiveSeason();
+      const standings = calculateStandings();
+
+      return `
+        <div class="space-y-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">Elimination Bracket (Point-Differential Seeded)</h2>
+              <p class="text-xs text-slate-500">Automatically ranks teams by Point Differential (PF &minus; PA) and pairs #1 vs #4 and #2 vs #3.</p>
+            </div>
+            ${isOperatorOrAdmin() ? `
+              <button onclick="generateBracketFromDiff()" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm rounded-xl shadow shrink-0">
+                Seed Bracket from Point Differentials
+              </button>
+            ` : ''}
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Current Point Differential Seeding Order</div>
+            <div class="flex flex-wrap gap-2">
+              ${[...standings].sort((a, b) => b.diff - a.diff).map((r, i) => `
+                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-800">
+                  <span class="font-black text-amber-600">#${i + 1}</span>
+                  ${esc(r.team.name)}
+                  <span class="font-bold ${r.diff >= 0 ? 'text-emerald-600' : 'text-rose-600'}">(${r.diff >= 0 ? '+' + r.diff : r.diff})</span>
+                </span>
+              `).join('')}
+            </div>
+          </div>
+
+          ${s.bracket.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+              <p class="text-sm font-medium text-slate-600 mb-2">No elimination bracket generated yet.</p>
+              <p class="text-xs text-slate-400">Once pool play finishes, sign in as an operator and click <strong>Seed Bracket from Point Differentials</strong>.</p>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              ${s.bracket.map((round, rIdx) => `
+                <div class="space-y-3">
+                  <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-600">${esc(round.name)}</h3>
+                  ${round.matches.map((m, mIdx) => `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span class="px-2 py-0.5 rounded bg-slate-100 text-xs font-black text-slate-600">${m.seedA ? '#' + m.seedA : '-'}</span>
+                          <span class="font-bold text-sm truncate ${m.winnerId && m.winnerId === m.teamAId ? 'text-emerald-600' : 'text-slate-900'}">${esc(getTeamName(m.teamAId))}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          ${isOperatorOrAdmin() && m.teamAId ? `<button onclick="updateBracketScore(${rIdx},${mIdx},'A',-1)" class="w-7 h-7 rounded bg-slate-100 font-bold">&minus;</button>` : ''}
+                          <span class="w-7 text-center font-black text-base">${m.scoreA}</span>
+                          ${isOperatorOrAdmin() && m.teamAId ? `<button onclick="updateBracketScore(${rIdx},${mIdx},'A',1)" class="w-7 h-7 rounded bg-slate-900 text-white font-bold">+</button>` : ''}
+                        </div>
+                      </div>
+
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span class="px-2 py-0.5 rounded bg-slate-100 text-xs font-black text-slate-600">${m.seedB ? '#' + m.seedB : '-'}</span>
+                          <span class="font-bold text-sm truncate ${m.winnerId && m.winnerId === m.teamBId ? 'text-emerald-600' : 'text-slate-900'}">${esc(getTeamName(m.teamBId))}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          ${isOperatorOrAdmin() && m.teamBId ? `<button onclick="updateBracketScore(${rIdx},${mIdx},'B',-1)" class="w-7 h-7 rounded bg-slate-100 font-bold">&minus;</button>` : ''}
+                          <span class="w-7 text-center font-black text-base">${m.scoreB}</span>
+                          ${isOperatorOrAdmin() && m.teamBId ? `<button onclick="updateBracketScore(${rIdx},${mIdx},'B',1)" class="w-7 h-7 rounded bg-slate-900 text-white font-bold">+</button>` : ''}
+                        </div>
+                      </div>
+
+                      ${isOperatorOrAdmin() && m.teamAId && m.teamBId ? `
+                        <div class="pt-2 border-t border-slate-100 flex justify-end">
+                          <button onclick="advanceBracketWinner(${rIdx},${mIdx})" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+                            Confirm &amp; Advance Winner
+                          </button>
+                        </div>
+                      ` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderTeamsTab() {
+      const s = getActiveSeason();
+      const shirtCounts = { S: 0, M: 0, L: 0, XL: 0, XXL: 0 };
+      s.teams.forEach(t => {
+        if (Array.isArray(t.players) && t.players.length > 0) {
+          t.players.forEach(p => {
+            if (shirtCounts[p.shirt] !== undefined) shirtCounts[p.shirt] += 1;
+          });
+        } else if (t.captainShirt && shirtCounts[t.captainShirt] !== undefined) {
+          shirtCounts[t.captainShirt] += 1;
+        }
+      });
+      const totalShirts = Object.values(shirtCounts).reduce((a, b) => a + b, 0);
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">Registered Teams, Rosters &amp; Apparel</h2>
+              <p class="text-xs text-slate-500">Includes captains and players registered through the public sign-up portal.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="openModal('rulesModal')" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                View Tournament Rules
+              </button>
+              ${isOperatorOrAdmin() ? `
+                <button onclick="openRulesEditor()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
+                  Edit Rules
+                </button>
+              ` : ''}
+              <button onclick="currentTab='register'; renderAll();" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow">
+                + Register New Team
+              </button>
+            </div>
+          </div>
+
+          <!-- T-Shirt Order Summary -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Tournament T-Shirt Order Summary</h3>
+                <p class="text-xs text-slate-500">Automatic size breakdown across all captains and players (${totalShirts} total shirts)</p>
+              </div>
+              <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">${s.teams.length} Teams Registered</span>
+            </div>
+            <div class="grid grid-cols-5 gap-2 sm:gap-3 text-center">
+              ${Object.entries(shirtCounts).map(([size, count]) => `
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                  <div class="text-xs font-bold text-slate-500">${size}</div>
+                  <div class="text-xl font-black text-slate-900 mt-0.5">${count}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Registered Teams Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${s.teams.map(t => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <div class="flex items-start justify-between gap-2 mb-2">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h3 class="font-extrabold text-base text-slate-900">${esc(t.name)}</h3>
+                      <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">${esc(t.division || 'Open')}</span>
+                    </div>
+                    <p class="text-xs text-slate-600 mt-1">
+                      <strong>Captain:</strong> ${esc(t.captain)} ${t.captainAge ? `(Age ${esc(t.captainAge)})` : ''} &bull; Shirt: <strong>${esc(t.captainShirt || 'L')}</strong>
+                    </p>
+                    <p class="text-xs text-slate-500">
+                      Phone: ${esc(t.captainPhone || 'N/A')} ${t.captainEmail ? `&bull; ${esc(t.captainEmail)}` : ''}
+                    </p>
+                  </div>
+                  ${isOperatorOrAdmin() ? `
+                    <button onclick="removeTeam('${t.id}')" class="text-xs font-semibold text-rose-600 hover:underline shrink-0">Remove</button>
+                  ` : ''}
+                </div>
+
+                <div class="mt-3 pt-3 border-t border-slate-100">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Full Roster &amp; Shirt Sizes</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${(t.players || []).map(p => `
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${p.isCaptain ? 'bg-amber-50 border border-amber-200 text-amber-950' : 'bg-slate-100 text-slate-700'} text-xs font-medium">
+                        ${p.isCaptain ? '<span class="text-[10px] font-extrabold uppercase text-amber-700">Capt</span>' : ''}
+                        <span>${esc(p.name)}</span>
+                        ${p.age ? `<span class="text-slate-400">(${esc(p.age)})</span>` : ''}
+                        <span class="px-1.5 py-0.2 bg-white border border-slate-200 rounded text-[10px] font-bold text-slate-800">${esc(p.shirt)}</span>
+                      </span>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-emerald-700 font-semibold">
+                  <span>&#10003; Agreed to Tournament Rules</span>
+                  <span class="text-slate-400 font-normal">Registered ${esc(t.registeredAt || '')}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCourtsTab() {
+      const s = getActiveSeason();
+      return `
+        <div class="space-y-6">
+          ${isOperatorOrAdmin() ? `
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <h2 class="text-base font-bold text-slate-900 mb-3">Add Tournament Location / Venue</h2>
+              <form onsubmit="addLocation(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input id="locNameInput" type="text" required placeholder="Location Name (e.g., North High Gym)"
+                  class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+                <input id="locAddrInput" type="text" placeholder="Street Address (optional)"
+                  class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+                <button type="submit" class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm rounded-xl shadow">
+                  + Add Location
+                </button>
+              </form>
+            </div>
+          ` : ''}
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            ${s.locations.map(loc => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+                <div>
+                  <div class="flex items-start justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+                    <div>
+                      <h3 class="font-extrabold text-base text-slate-900">${esc(loc.name)}</h3>
+                      <p class="text-xs text-slate-500">${esc(loc.address || 'Tournament Venue')}</p>
+                    </div>
+                    ${isOperatorOrAdmin() ? `
+                      <button onclick="removeLocation('${loc.id}')" class="text-xs font-semibold text-rose-600 hover:underline">Remove Location</button>
+                    ` : ''}
+                  </div>
+
+                  <div class="space-y-2 mb-4">
+                    ${loc.courts.map(c => `
+                      <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-sm">
+                        <span class="font-semibold text-slate-800">${esc(c.name)}</span>
+                        ${isOperatorOrAdmin() ? `
+                          <button onclick="removeCourt('${loc.id}', '${c.id}')" class="text-xs font-semibold text-rose-600 hover:text-rose-800">Remove</button>
+                        ` : ''}
+                      </div>
+                    `).join('') || '<p class="text-xs text-slate-400">No courts in this location yet.</p>'}
+                  </div>
+                </div>
+
+                ${isOperatorOrAdmin() ? `
+                  <form onsubmit="addCourt('${loc.id}', event)" class="flex gap-2 pt-2 border-t border-slate-100">
+                    <input id="courtInput-${loc.id}" type="text" required placeholder="New court name (e.g., Court 3)"
+                      class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+                    <button type="submit" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl">
+                      + Court
+                    </button>
+                  </form>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOperatorsTab() {
+      if (!isSuperAdmin()) {
+        return `<div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-600">Super Admin access required.</div>`;
+      }
+
+      const s = getActiveSeason();
+      const subs = s.subscriptions || [];
+
+      return `
+        <div class="space-y-6">
+          <!-- Add Operator Form -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+            <div class="mb-4">
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold uppercase">Super Admin Controls</span>
+              <h2 class="text-lg font-extrabold text-slate-900 mt-1">Add Tournament Operator or Super Admin</h2>
+              <p class="text-xs text-slate-500">Create accounts for court scorekeepers and co-directors. When Firebase Cloud is connected, ensure matching accounts exist in Firebase Authentication.</p>
+            </div>
+            <form onsubmit="addOperator(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <input id="newOpName" type="text" required placeholder="Full Name"
+                class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+              <input id="newOpEmail" type="email" required placeholder="Email Address"
+                class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+              <input id="newOpPassword" type="text" required placeholder="Passcode (Local Mode)"
+                class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+              <select id="newOpRole" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold">
+                <option value="operator">Court Operator</option>
+                <option value="superadmin">Super Admin</option>
+              </select>
+              <button type="submit" class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl shadow">
+                + Add Account
+              </button>
+              <div class="sm:col-span-2 lg:col-span-5">
+                <input id="newOpAssignment" type="text" placeholder="Assigned Court or Role Note (e.g., Main Gym Court 2)"
+                  class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs" />
+              </div>
+            </form>
+          </div>
+
+          <!-- Operator Directory -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="text-base font-bold text-slate-900">Operator Accounts (${state.operators.length})</h3>
+              <button onclick="openRulesEditor()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">
+                Edit Tournament Rules
+              </button>
+            </div>
+            <div class="divide-y divide-slate-100">
+              ${state.operators.map(op => `
+                <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="font-bold text-slate-900 text-sm">${esc(op.name)}</span>
+                      <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        op.role === 'superadmin' ? 'bg-slate-900 text-amber-400' : 'bg-amber-100 text-amber-900'
+                      }">${op.role === 'superadmin' ? 'Super Admin' : 'Operator'}</span>
+                      ${!op.active ? '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">Disabled</span>' : ''}
+                    </div>
+                    <div class="text-xs text-slate-500 mt-0.5">
+                      ${esc(op.email)} &bull; Assignment: <strong>${esc(op.assignment || 'All Courts')}</strong> &bull; Passcode: <code class="bg-slate-100 px-1.5 py-0.5 rounded">${esc(op.password)}</code>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button onclick="openEditOperator('${op.id}')" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                      Edit
+                    </button>
+                    <button onclick="toggleOperatorStatus('${op.id}')" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                      ${op.active ? 'Disable' : 'Enable'}
+                    </button>
+                    <button onclick="removeOperator('${op.id}')" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Subscription Donations Overview for Admins -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Recurring Subscription Donations (${subs.length})</h3>
+                <p class="text-xs text-slate-500">Manage recurring supporter pledges for ${esc(s.name)}</p>
+              </div>
+              <button onclick="currentTab='donate'; renderAll();" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                Open Donation Form
+              </button>
+            </div>
+            ${subs.length === 0 ? `
+              <div class="p-6 text-xs text-slate-500">No subscription pledges recorded yet.</div>
+            ` : `
+              <div class="divide-y divide-slate-100">
+                ${subs.map(sub => `
+                  <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <span class="font-bold text-slate-900 text-sm">${esc(sub.donorName)}</span>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          sub.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
+                          sub.status === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'
+                        }">${sub.status}</span>
+                        <span class="text-xs font-extrabold text-slate-800">$${sub.amount}/${sub.frequency === 'monthly' ? 'mo' : 'season'}</span>
+                      </div>
+                      <div class="text-xs text-slate-500 mt-0.5">
+                        Date: ${esc(sub.createdAt)} ${sub.teamShoutout ? `&bull; Team Cheer: ${esc(sub.teamShoutout)}` : ''}
+                      </div>
+                    </div>
+                    ${sub.status !== 'cancelled' ? `
+                      <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="toggleSubscriptionStatus('${sub.id}')" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                          ${sub.status === 'active' ? 'Pause' : 'Resume'}
+                        </button>
+                        <button onclick="cancelSubscription('${sub.id}')" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">
+                          Cancel
+                        </button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      if (IS_EMBED) document.body.classList.add('embed-mode');
+      renderHeader();
+      const container = document.getElementById('appContent');
+      if (currentTab === 'live') container.innerHTML = renderLiveTab();
+      else if (currentTab === 'register') container.innerHTML = renderRegisterTab();
+      else if (currentTab === 'donate') container.innerHTML = renderDonateTab();
+      else if (currentTab === 'scores') container.innerHTML = renderScoresTab();
+      else if (currentTab === 'brackets') container.innerHTML = renderBracketsTab();
+      else if (currentTab === 'teams') container.innerHTML = renderTeamsTab();
+      else if (currentTab === 'courts') container.innerHTML = renderCourtsTab();
+      else if (currentTab === 'operators') container.innerHTML = renderOperatorsTab();
+    }
+
+    // Boot immediately
+    renderAll();
+    initFirebaseIfConfigured();
+  </script>
+</body>
+</html>
